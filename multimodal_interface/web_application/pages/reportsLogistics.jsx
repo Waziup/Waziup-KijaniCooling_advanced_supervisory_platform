@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Info } from "lucide-react";
+import PreviewBanner from "../src/components/common/PreviewBanner";
 import LogisticsTabs from "../src/components/logistics/LogisticsTabs";
 import WasteCollectionPanel from "../src/components/logistics/wasteCollection/WasteCollectionPanel";
 import FeedstockManagement from "../src/components/logistics/feedstockManagement/FeedstockManagement";
@@ -26,16 +26,10 @@ export default function ReportsLogistics() {
         <LogisticsTabs tabs={TABS} activeTab={activeTab} onChange={setActiveTab} />
 
         {SAMPLE_DATA_MODE && (
-          <div
-            role="status"
-            className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-[13px] text-amber-800"
-          >
-            <Info size={16} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
-            <span>
-              Preview mode: this page is showing sample data for layout purposes and
-              is not live operational data.
-            </span>
-          </div>
+          <PreviewBanner>
+            Preview mode: this page is showing sample data for layout purposes and
+            is not live operational data.
+          </PreviewBanner>
         )}
 
         {activeTab === "waste" && (
