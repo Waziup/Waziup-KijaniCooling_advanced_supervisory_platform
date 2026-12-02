@@ -1,126 +1,194 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Wifi, Cog, Gauge, MonitorX, Snowflake, TriangleAlert, X } from "lucide-react";
 import { usePageLayout } from "../src/components/layout/usePageLayout";
+import TroubleshootingGuide from "../src/components/troubleshooting/TroubleshootingGuide";
+import GuideText from "../src/components/troubleshooting/GuideText";
+import IssueStatusTable from "../src/components/troubleshooting/IssueStatusTable";
+import {
+  TROUBLESHOOTING_INTRO,
+  TROUBLESHOOTING_CARDS,
+  PUBLISHED_GUIDES,
+} from "../src/content/troubleshooting";
+
+const CARD_ICONS = { network: Wifi, pumps: Cog, readings: Gauge, platform: MonitorX, chilling: Snowflake };
+const PANEL_ID = "troubleshooting-guide-panel";
+const cardButtonId = (cardId) => `troubleshooting-card-${cardId}-button`;
+
+function prefersReducedMotion() {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
 
 export default function Troubleshooting() {
-  const [issues] = useState([
-    { id: "ALERT-001", description: "Low biodigester pressure", action: "Check substrate level, temperature, pH by sampling substrat", owner: "John Doe", status: "Pending" },
-    { id: "ALERT-002", description: "High chiller temperature", action: "Inspect coolant levels and compressor function", owner: "Jane Smith", status: "Investigating" },
-    { id: "ALERT-003", description: "Pump efficiency drop", action: "Check for clogs in intake lines. Inspect motor performance", owner: "Mike Johnson", status: "Pending" },
-    { id: "ALERT-004", description: "Low gas storage", action: "Check biomass feedrate", owner: "Sarah Davis", status: "Resolved" },
-    { id: "ALERT-005", description: "Data Sync Error", action: "Verify connectivity and API keys", owner: "John Doe", status: "Investigating" },
-    { id: "ALERT-006", description: "Low Battery Warning", action: "Replace or recharge battery", owner: "Jane Smith", status: "Resolved" },
-    { id: "ALERT-007", description: "Temperature Exceeded", action: "Check the biodigestor activity", owner: "John Doe", status: "Pending" },
-    { id: "ALERT-008", description: "Communication Timeout", action: "Check gateway connection and device status", owner: "Sarah Davis", status: "Investigating" },
-  ]);
+  // Which card's guides are open (null = none), and which element to bring into view next.
+  const [openCardId, setOpenCardId] = useState(null);
+  const [scrollTarget, setScrollTarget] = useState(null);
 
-  const getStatusBadge = (status) => {
-    switch (status) {
-      case "Pending":
-        return "bg-red-50 text-red-500 font-medium";
-      case "Investigating":
-        return "bg-orange-50 text-orange-500 font-medium";
-      case "Resolved":
-        return "bg-green-50 text-green-500 font-medium";
-      default:
-        return "bg-gray-100 text-gray-600 font-medium";
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const guidesById = useMemo(() => new Map(PUBLISHED_GUIDES.map((g) => [g.id, g])), []);
+  const guidesByAnchor = useMemo(
+    () => new Map(PUBLISHED_GUIDES.filter((g) => g.anchor).map((g) => [g.anchor, g])),
+    []
+  );
+  // A card is shown only when at least one of its guides is published.
+  const cards = useMemo(
+    () => TROUBLESHOOTING_CARDS.filter((c) => PUBLISHED_GUIDES.some((g) => g.card === c.id)),
+    []
+  );
+  const openCard = cards.find((c) => c.id === openCardId) ?? null;
+  const openGuides = PUBLISHED_GUIDES.filter((g) => g.card === openCardId);
+
+  const toggleCard = (cardId) => {
+    // Opening or closing a card by hand drops any guide anchor from the address.
+    if (location.hash) navigate({ hash: "" }, { replace: true });
+    if (openCardId === cardId) {
+      setOpenCardId(null);
+      setScrollTarget(null);
+      // The panel (and its close button) unmounts, so return focus to the card's own button.
+      document.getElementById(cardButtonId(cardId))?.focus();
+    } else {
+      setOpenCardId(cardId);
+      setScrollTarget({ elementId: PANEL_ID, focusId: `${PANEL_ID}-title` });
     }
   };
 
-  usePageLayout("Troubleshooting and Diagnostics", "Troubleshooting");
+  // Opens the card that holds a guide and brings that guide into view.
+  const showGuide = (guide) => {
+    setOpenCardId(guide.card);
+    setScrollTarget({ elementId: `guide-${guide.id}`, focusId: `guide-${guide.id}-title` });
+  };
+
+  // In-text links and "See guide": put the guide's readable anchor in the address, so the view can
+  // be shared or bookmarked. The effect below then opens it. Guide IDs never appear in the URL.
+  const openGuide = (guideId) => {
+    const guide = guidesById.get(guideId);
+    if (!guide) return;
+    if (guide.anchor) navigate({ hash: guide.anchor }, { replace: true });
+    else showGuide(guide);
+  };
+
+  // Deep links from other pages: /troubleshooting#no-readings opens that guide. Runs on every
+  // navigation (location.key), so following the same link twice still scrolls to it.
+  useEffect(() => {
+    const guide = guidesByAnchor.get(decodeURIComponent(location.hash.replace(/^#/, "")));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing view state from the URL
+    if (guide) showGuide(guide);
+  }, [location.hash, location.key, guidesByAnchor]);
+
+  useEffect(() => {
+    if (!scrollTarget) return;
+    const el = document.getElementById(scrollTarget.elementId);
+    if (!el) return;
+    el.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+    document.getElementById(scrollTarget.focusId)?.focus({ preventScroll: true });
+  }, [scrollTarget]);
+
+  usePageLayout("Troubleshooting", "Troubleshooting");
 
   return (
-    <div className="flex-1 pt-6 px-4 sm:px-8 pb-8 relative">
-      
+    <div className="flex-1 pt-4 px-4 sm:px-8 pb-6 relative">
+
       <div className="w-full flex flex-col">
-        
-        {/* Troubleshooting Guides Section */}
-        <div className="mb-8 w-full">
-          {/* Dashboard equivalent H2 */}
-          <h2 className="text-[32px] font-bold text-gray-900 mb-[22px] tracking-wide">
-            Troubleshooting Guides
-          </h2>
-          
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full">
-            
-            {/* Guide Card 1 */}
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-200 flex flex-col w-full">
-              <svg className="w-8 h-8 text-gray-700 mb-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />
-              </svg>
-              <h3 className="text-[24px] font-bold text-gray-900 mb-3 leading-none">Network Connectivity Issues</h3>
-              <p className="text-[18px] text-gray-600 mb-6 flex-1 leading-snug">Diagnose and resolve common network problems affecting device communication.</p>
-              <button className="w-fit px-6 py-2.5 bg-[#F8D300] hover:bg-yellow-400 text-black text-[18px] font-bold rounded shadow-sm transition-colors">
-                View Guide
-              </button>
-            </div>
 
-            {/* Guide Card 2 */}
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-200 flex flex-col w-full">
-              <svg className="w-8 h-8 text-gray-700 mb-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
-              </svg>
-              <h3 className="text-[24px] font-bold text-gray-900 mb-3 leading-none">Device Performance Optimization</h3>
-              <p className="text-[18px] text-gray-600 mb-6 flex-1 leading-snug">Steps to improve the performance and efficiency of your IoT devices.</p>
-              <button className="w-fit px-6 py-2.5 bg-[#F8D300] hover:bg-yellow-400 text-black text-[18px] font-bold rounded shadow-sm transition-colors">
-                View Guide
-              </button>
-            </div>
-
-            {/* Guide Card 3 */}
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-200 flex flex-col w-full">
-              <svg className="w-8 h-8 text-gray-700 mb-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-              </svg>
-              <h3 className="text-[24px] font-bold text-gray-900 mb-3 leading-none">Software Update Failures</h3>
-              <p className="text-[18px] text-gray-600 mb-6 flex-1 leading-snug">Troubleshoot failed software updates and ensure successful deployment.</p>
-              <button className="w-fit px-6 py-2.5 bg-[#F8D300] hover:bg-yellow-400 text-black text-[18px] font-bold rounded shadow-sm transition-colors">
-                View Guide
-              </button>
-            </div>
-
+        {/* Safety line */}
+        <div className="mb-4 w-full">
+          <div
+            role="note"
+            aria-label="Safety"
+            className="flex items-start gap-2.5 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3"
+          >
+            <TriangleAlert size={22} className="mt-0.5 shrink-0 text-red-700" aria-hidden="true" />
+            <p className="text-[16px] text-gray-900 leading-snug">
+              <span className="font-bold">Safety first. </span>
+              <GuideText text={TROUBLESHOOTING_INTRO.safety} />
+            </p>
           </div>
         </div>
 
+        {/* Troubleshooting guides: cards, then the open card's guides. No visible heading (removed
+            2 Dec 2026 at the project lead's request); the section keeps an accessible name. */}
+        <section aria-label="Troubleshooting guides" className="mb-6 w-full">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full">
+            {cards.map((card) => {
+              const Icon = CARD_ICONS[card.icon];
+              const isOpen = card.id === openCardId;
+              return (
+                <div
+                  key={card.id}
+                  className={`bg-white rounded-xl p-4 shadow-sm border flex flex-col w-full ${
+                    isOpen ? "border-[#F8D300] ring-2 ring-[#F8D300]" : "border-gray-200"
+                  }`}
+                >
+                  {/* Icon beside the title, not above it, to save a line per card */}
+                  <div className="flex items-start gap-2.5 mb-2">
+                    {Icon && <Icon className="w-6 h-6 mt-0.5 shrink-0 text-gray-700" strokeWidth={2} aria-hidden="true" />}
+                    <h3 className="text-[20px] font-bold text-gray-900 leading-tight">{card.title}</h3>
+                  </div>
+                  <p className="text-[16px] text-gray-600 mb-3 flex-1 leading-snug">{card.summary}</p>
+                  <button
+                    id={cardButtonId(card.id)}
+                    type="button"
+                    onClick={() => toggleCard(card.id)}
+                    aria-expanded={isOpen}
+                    aria-controls={isOpen ? PANEL_ID : undefined}
+                    className="w-fit px-5 py-2 bg-[#F8D300] hover:bg-yellow-400 text-black text-[16px] font-bold rounded shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-gray-900"
+                  >
+                    {isOpen ? "Hide Guide" : "View Guide"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Guides for the open card: one column so they read on a phone */}
+          {openCard && (
+            <section
+              id={PANEL_ID}
+              aria-labelledby={`${PANEL_ID}-title`}
+              className="mt-4 w-full flex flex-col gap-3 scroll-mt-4"
+            >
+              <div className="flex items-center justify-between gap-4">
+                <h3
+                  id={`${PANEL_ID}-title`}
+                  tabIndex={-1}
+                  className="text-[22px] font-bold text-gray-900 leading-tight focus:outline-none"
+                >
+                  {openCard.title}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => toggleCard(openCard.id)}
+                  aria-label={`Close ${openCard.title} guide`}
+                  className="shrink-0 p-1.5 rounded-md text-gray-700 hover:bg-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900"
+                >
+                  <X size={22} aria-hidden="true" />
+                </button>
+              </div>
+              {openCard.intro && (
+                <p className="text-[16px] text-gray-700 leading-snug">
+                  <GuideText text={openCard.intro} guidesById={guidesById} onOpenGuide={openGuide} />
+                </p>
+              )}
+              {openGuides.map((guide) => (
+                <TroubleshootingGuide
+                  key={guide.id}
+                  guide={guide}
+                  guidesById={guidesById}
+                  onOpenGuide={openGuide}
+                />
+              ))}
+            </section>
+          )}
+        </section>
+
         {/* Issue Status Section */}
         <div className="w-full">
-          {/* Dashboard equivalent H2 */}
-          <h2 className="text-[32px] font-bold text-gray-900 mb-[22px] tracking-wide">
+          <h2 className="text-[26px] font-bold text-gray-900 mb-3 tracking-wide">
             Issue Status
           </h2>
-          
-          <div className="w-full bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[800px] lg:min-w-0 text-left border-collapse table-fixed">
-                <thead className="bg-white border-b border-gray-200">
-                  {/* Dashboard equivalent text-[18px] */}
-                  <tr className="font-bold text-gray-900 text-[18px]">
-                    <th className="py-4 px-6 w-[15%]">Alert ID</th>
-                    <th className="py-4 px-4 w-[25%]">Description</th>
-                    <th className="py-4 px-4 w-[35%]">Recommended Action</th>
-                    <th className="py-4 px-4 w-[15%]">Owner</th>
-                    <th className="py-4 px-6 w-[10%] text-center">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {issues.map((issue, index) => (
-                    <tr key={index} className={`hover:bg-gray-50 transition-colors ${index !== issues.length - 1 ? 'border-b border-gray-100' : ''}`}>
-                      {/* Dashboard equivalent text-[18px] */}
-                      <td className="py-4 px-6 text-[#7A71E6] font-medium text-[18px] truncate">{issue.id}</td>
-                      <td className="py-4 px-4 text-gray-800 text-[18px] truncate">{issue.description}</td>
-                      <td className="py-4 px-4 text-gray-600 text-[18px] truncate" title={issue.action}>{issue.action}</td>
-                      <td className="py-4 px-4 text-gray-600 text-[18px] truncate">{issue.owner}</td>
-                      <td className="py-4 px-6 text-center">
-                        {/* Bumped badge text slightly to match the larger overall scale */}
-                        <span className={`inline-block px-3 py-1 rounded-full text-[14px] ${getStatusBadge(issue.status)}`}>
-                          {issue.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <IssueStatusTable onOpenGuide={openGuide} />
         </div>
 
       </div>
