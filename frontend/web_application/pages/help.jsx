@@ -1,5 +1,9 @@
 import React, { useState } from "react";
+import { TriangleAlert } from "lucide-react";
 import { usePageLayout } from "../src/components/layout/usePageLayout";
+import HelpText from "../src/components/help/HelpText";
+import HelpAnswer from "../src/components/help/HelpAnswer";
+import { HELP_INTRO, PUBLISHED_FAQS } from "../src/content/help";
 
 // --- MAIN HELP PAGE COMPONENT ---
 const Help = () => {
@@ -7,7 +11,10 @@ const Help = () => {
 
   return (
     <div className="flex-1 bg-[#eef0f4] pt-6 pb-6 px-4 sm:px-8 relative">
-      
+
+      {/* Introduction and safety notice */}
+      <IntroSection />
+
       {/* Section 1: Frequently Asked Questions */}
       <FAQSection />
 
@@ -25,36 +32,43 @@ const Help = () => {
   );
 };
 
+// --- INTRODUCTION AND SAFETY NOTICE ---
+const IntroSection = () => (
+  <div className="mb-8 w-full lg:w-3/4">
+    <p className="text-[18px] text-gray-800 mb-4">
+      <HelpText text={HELP_INTRO.lead} />
+    </p>
+    <div
+      role="note"
+      aria-labelledby="help-safety-heading"
+      className="flex items-start gap-2.5 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3"
+    >
+      <TriangleAlert size={22} className="mt-0.5 shrink-0 text-red-700" aria-hidden="true" />
+      <div className="text-[16px] text-red-900 leading-relaxed">
+        <h2 id="help-safety-heading" className="font-bold text-[18px] mb-1">Safety</h2>
+        <ul className="list-disc pl-5 space-y-1">
+          {HELP_INTRO.safety.map((line) => (
+            <li key={line}>
+              <HelpText text={line} />
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 font-semibold">
+          <HelpText text={HELP_INTRO.emergencyContact} />
+        </p>
+      </div>
+    </div>
+  </div>
+);
+
 // --- SECTION 1: FAQ COMPONENT ---
+// Questions and answers come from src/content/help.js. All items are closed by default.
 const FAQSection = () => {
-  const [openFaq, setOpenFaq] = useState(1);
+  const [openFaq, setOpenFaq] = useState(null);
 
-  const toggleFaq = (index) => {
-    setOpenFaq(openFaq === index ? null : index);
+  const toggleFaq = (id) => {
+    setOpenFaq(openFaq === id ? null : id);
   };
-
-  const faqs = [
-    {
-      id: 1,
-      question: "How do I submit a new support ticket?",
-      answer: "To submit a new support ticket, navigate to the 'Support Tickets' section using the sidebar menu. On that page, you will find a form where you can submit your issue, attach relevant files, and provide contact information. Once completed, click the 'Submit Ticket' button. You'll receive a confirmation shortly."
-    },
-    {
-      id: 2,
-      question: "What does the biogas monitoring system do?",
-      answer: "The biogas monitoring system tracks real-time data from your biodigester, including gas pressure, flow rate, substrate temperature, and electrical component status to ensure optimal performance and prevent downtime."
-    },
-    {
-      id: 3,
-      question: "How do I interpret the dashboard readings?",
-      answer: "The dashboard displays key metrics. Solid lines represent actual data, while dashed lines represent targets. Green indicators mean components are operating normally, while red indicates a warning or fault requiring attention."
-    },
-    {
-      id: 4,
-      question: "Can I update an existing support ticket after submission?",
-      answer: "Yes, you can update an existing ticket by navigating to the Support Tickets page, selecting your active ticket, and adding a comment or attaching additional files to the thread."
-    }
-  ];
 
   return (
     <div className="mb-8">
@@ -63,30 +77,35 @@ const FAQSection = () => {
       </h2>
       {/* Three-quarters width on desktop, full width below lg */}
       <div className="flex flex-col gap-2 w-full lg:w-3/4">
-        {faqs.map((faq) => (
-          <div key={faq.id} className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-            <button 
-              onClick={() => toggleFaq(faq.id)}
-              className="w-full flex justify-between items-center p-4 text-left transition-colors"
-            >
-              <span className="text-[18px] font-bold text-gray-800">{faq.question}</span>
-              <svg 
-                className={`w-6 h-6 flex-shrink-0 text-gray-500 transform transition-transform duration-200 ${openFaq === faq.id ? 'rotate-180' : ''}`} 
-                fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"
+        {PUBLISHED_FAQS.map((faq) => {
+          const isOpen = openFaq === faq.id;
+          const panelId = `faq-panel-${faq.id}`;
+          return (
+            <div key={faq.id} className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => toggleFaq(faq.id)}
+                aria-expanded={isOpen}
+                aria-controls={panelId}
+                className="w-full flex justify-between items-center p-4 text-left transition-colors"
               >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
-            
-            {openFaq === faq.id && (
-              <div className="px-4 pb-4 pt-0 bg-white">
-                <p className="text-[16px] text-gray-600 leading-relaxed">
-                  {faq.answer}
-                </p>
-              </div>
-            )}
-          </div>
-        ))}
+                <span className="text-[18px] font-bold text-gray-800">{faq.question}</span>
+                <svg
+                  className={`w-6 h-6 flex-shrink-0 text-gray-500 transform transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+                  fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+
+              {isOpen && (
+                <div id={panelId} className="px-4 pb-4 pt-0 bg-white">
+                  <HelpAnswer blocks={faq.answer} />
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
