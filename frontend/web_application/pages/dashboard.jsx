@@ -7,7 +7,22 @@ import { SYSTEM_CONFIG } from "../src/utils/sensorMapping";
 import { usePageLayout } from "../src/components/layout/usePageLayout";
 import { troubleshootingHref } from "../src/components/troubleshooting/guideLinks";
 
-const WAZIGATE_URL = import.meta.env.VITE_WAZIGATE_API_URL || 'http://127.0.0.1';
+// The backend reads the values from WaziGate (it holds the WaziGate auth token).
+// Same origin by default: nginx (and the Vite dev server) proxy /kijanicooling/api/ to the backend.
+const API_BASE_URL = `${(import.meta.env.VITE_BACKEND_API_URL || "").replace(/\/+$/, "")}/kijanicooling/api/v1`;
+const DASHBOARD_API_URL = `${API_BASE_URL}/dashboard-biodigester`;
+const ENERGY_HISTORY_API_URL = `${API_BASE_URL}/dashboard-energy-output-history`;
+const BIOGAS_HISTORY_API_URL = `${API_BASE_URL}/dashboard-biogas-production`;
+const GRAPHS_REFRESH_INTERVAL = 5 * 60 * 1000; // hourly values: refreshing every 5 minutes is enough
+
+// Last graph data, kept while navigating between pages so the graphs show immediately on return
+let cachedGraphs = null;
+
+const fetchJson = async (url) => {
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`${url} returned ${res.status}`);
+  return res.json();
+};
 
 // Fix F3: if no new value has arrived for this long, the connection to the gateway is treated as lost.
 // Polling runs every 2 s, so this is about five missed polls. Troubleshooting guide G1 tells users to
@@ -32,61 +47,54 @@ const Dashboard = () => {
     energy: [],
     gas: []
   });
+  const [liveLoaded, setLiveLoaded] = useState(false);
+  const [graphs, setGraphs] = useState(cachedGraphs); // null while loading
 
+  const weeklyChange = data.weekly_change || {};
+
+  // Graphs: hourly values over the last 7 days, loaded once the live data is displayed
   useEffect(() => {
-    dataRef.current = data;
-  }, [data]);
+    if (!liveLoaded) return;
+    const fetchGraphs = async () => {
+      try {
+        const [energy, biogas] = await Promise.all([
+          fetchJson(ENERGY_HISTORY_API_URL),
+          fetchJson(BIOGAS_HISTORY_API_URL)
+        ]);
+        cachedGraphs = {
+          energy: energy.values.map((p) => ({ time: p.time, output: p.value })),
+          gas: biogas.values.map((p) => ({ time: p.time, actual: p.value, target: biogas.target }))
+        };
+        setGraphs(cachedGraphs);
+      } catch (e) {
+        console.error("Dashboard Sync Error: Failed to fetch graph data.", e);
+        setGraphs((prev) => prev || { energy: [], gas: [] }); // stop showing "loading"
+      }
+    };
 
-  // EFFECT 1: Fetch live instantaneous data from WaziGate every 2 seconds
+    fetchGraphs();
+    const interval = setInterval(fetchGraphs, GRAPHS_REFRESH_INTERVAL);
+    return () => clearInterval(interval);
+  }, [liveLoaded]);
+
+  // Fetch live data from the backend every 2 seconds
   useEffect(() => {
     const fetchAllSensors = async () => {
       try {
-        const devicesRes = await fetch(`${WAZIGATE_URL}/devices`, { cache: "no-store" });
-        if (!devicesRes.ok) return;
-        const devicesList = await devicesRes.json();
-
-        const waziMap = {};
-        devicesList.forEach((device) => {
-          const sensorNameMap = {};
-          if (Array.isArray(device.sensors)) {
-            device.sensors.forEach((sensor) => {
-              sensorNameMap[sensor.name] = sensor.id; 
-            });
-          }
-          waziMap[device.name] = { 
-            id: device.id, 
-            sensors: sensorNameMap 
-          };
-        });
-
-        const updates = {};
-        const timestamp = new Date().getTime();
-        const fetchPromises = [];
-
-        for (const [sysDevName, sysDevConfig] of Object.entries(SYSTEM_CONFIG)) {
-          const waziDevice = waziMap[sysDevName];
-          if (waziDevice) {
-            sysDevConfig.sensors.forEach((sensorKeyName) => {
-              const actualSensorId = waziDevice.sensors[sensorKeyName];
-              if (actualSensorId) {
-                const url = `${WAZIGATE_URL}/devices/${waziDevice.id}/sensors/${actualSensorId}/value?t=${timestamp}`;
-                
-                fetchPromises.push(
-                  fetch(url, { cache: "no-store" })
-                    .then((res) => (res.ok ? res.text() : null))
-                    .then((text) => {
-                      if (text !== null) {
-                        updates[sensorKeyName] = text.trim();
-                      }
-                    })
-                    .catch(() => { /* Fail silently */ })
-                );
-              }
-            });
-          }
+        const res = await fetch(DASHBOARD_API_URL, { cache: "no-store" });
+        if (!res.ok) {
+          console.error(`Dashboard Sync Error: ${DASHBOARD_API_URL} returned ${res.status}`);
+          return;
         }
+        const values = await res.json();
 
-        await Promise.all(fetchPromises);
+        // API keys are uppercase (e.g. LIT_06), dashboard keys lowercase (e.g. lit_06).
+        // Keep the last known value of sensors that have none yet
+        const updates = Object.fromEntries(
+          Object.entries(values)
+            .filter(([, value]) => value !== null && value !== undefined)
+            .map(([key, value]) => [key.toLowerCase(), value])
+        );
 
         if (Object.keys(updates).length > 0) {
           setData((prev) => ({ ...prev, ...updates }));
@@ -95,6 +103,7 @@ const Dashboard = () => {
           setLastUpdateAt(now);
           setConnection("live");
         }
+        setLiveLoaded(true);
       } catch (e) {
         console.error("Dashboard Sync Error: Failed to fetch sensor data mapping.", e);
       }
@@ -212,6 +221,11 @@ const Dashboard = () => {
                 <MetricRow label="Biogas Temp" value={data.ti_06_4} unit="°C" missingHref={missingHref} />
                 <MetricRow label="Biomass level" value={data.lit_06} unit="% full" missingHref={missingHref} />
                 <MetricRow label="Substrate flowrate" value={data.fit_04} unit="Kg/h" missingHref={missingHref} />
+                <MetricRow label="Biogas pressure" value={data.pi_06_3} unit="mbar" />
+                <MetricRow label="Substrate temperature" value={data.ti_06_1} unit="°C" />
+                <MetricRow label="Biogas temperature" value={data.ti_06_4} unit="°C" />
+                <MetricRow label="Biomass level" value={data.lit_06} unit="% full" />
+                <MetricRow label="Substrate flowrate" value={data.fit_04} unit="Kg/h" />
               </div>
             </div>
           </div>
@@ -239,10 +253,10 @@ const Dashboard = () => {
 
         </div>
 
-        {/* Pump Status: Aligned Width 888px from xl, full width below */}
+        {/* Pumps Status: Aligned Width 888px from xl, full width below */}
         <div className="w-full min-w-0 xl:flex-1 xl:max-w-[888px] xl:h-[424px]">
           <div className="w-full h-full bg-white rounded-xl border border-green-300 p-5 shadow-sm flex flex-col">
-            <h3 className="text-[24px] font-bold text-gray-800 mb-4 tracking-tight flex-shrink-0">Pump status</h3>
+            <h3 className="text-[24px] font-bold text-gray-800 mb-4 tracking-tight flex-shrink-0">Pumps status</h3>
             <div className="overflow-x-auto xl:overflow-hidden flex-grow flex flex-col">
               <table className="w-full text-left border-collapse">
                 <thead className="bg-gray-50 font-bold text-black text-[18px]">
@@ -253,14 +267,15 @@ const Dashboard = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  <StatusRow name="Slurry pump" status={data.sl_02} alarm={data.al_02} />
+                  <StatusRow name="Slurry pump" status={data.si_02} alarm={data.al_02} />
                   <StatusRow name="St - pump stirrer" status={data.si_03} alarm={data.al_03} />
                   <StatusRow name="Feeding pump" status={data.si_02} alarm={data.al_02} />
                   <StatusRow name="Digestate pump" status={data.si_07} alarm={data.al_07} />
                   <StatusRow name="S-Recycle pump" status={data.si_06} alarm={data.al_06} />
-                  <StatusRow name="Chiller pump 1" status={data.cc1} alarm={data.cc1} />
-                  <StatusRow name="Chiller pump 2" status={data.cc2} alarm={data.cc2} />
-                  <StatusRow name="Chiller pump 3" status={data.cc3} alarm={data.cc3} />
+                  {/* Chiller pumps have no alarm signal: the indicator follows the pump status */}
+                  <StatusRow name="Chiller pump 1" status={data.cc1} />
+                  <StatusRow name="Chiller pump 2" status={data.cc2} />
+                  <StatusRow name="Chiller pump 3" status={data.ch1} />
                 </tbody>
               </table>
             </div>
@@ -281,21 +296,21 @@ const Dashboard = () => {
             label="Energy Output" 
             value={data.energy_output} 
             unit="kWh" 
-            trend={3.2} 
+            trend={weeklyChange.ENERGY_OUTPUT}
             icon="energy" 
           />
           <PerformanceCard 
             label="Gas Production" 
             value={data.gas_production} 
-            unit="m³/h" 
-            trend={-1.5} 
+            unit="m³/h"
+            trend={weeklyChange.GAS_PRODUCTION}
             icon="production" 
           />
           <PerformanceCard 
             label="Substrate Feeding Rate" 
             value={data.substrate_feeding_rate ? Number(data.substrate_feeding_rate).toFixed(3) : undefined} 
             unit="tons/h" 
-            trend={0.8} 
+            trend={weeklyChange.SUBSTRATE_FEEDING_RATE}
             icon="feeding" 
           />
         </div>
@@ -306,8 +321,9 @@ const Dashboard = () => {
             Weekly Performance Trends
           </h2>
           <PerformanceTrendGraphs 
-            energyData={historicalData.energy} 
-            gasData={historicalData.gas} 
+            energyData={graphs?.energy}
+            gasData={graphs?.gas}
+            loading={!graphs}
           />
         </div>
         
