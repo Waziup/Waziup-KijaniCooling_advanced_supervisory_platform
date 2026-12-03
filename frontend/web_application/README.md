@@ -30,15 +30,15 @@ git clone https://github.com/Waziup/Waziup-KijaniCooling_advanced_supervisory_pl
 Change your directory into the specific web application folder.
 
 ```
-cd Waziup-KijaniCooling_advanced_supervisory_platform\frontend\web-application
+cd Waziup-KijaniCooling_advanced_supervisory_platform\frontend\web_application
 
 ```
 
 ### 3. Install Dependencies
 
-Once inside the `web-application` folder, install the required packages:
+Once inside the `web_application` folder, install the required packages:
 
-```p
+```powershell
 npm install
 
 ```
