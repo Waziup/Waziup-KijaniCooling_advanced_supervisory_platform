@@ -1,7 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
+import { TriangleAlert } from "lucide-react";
 import PerformanceCard from "../src/components/dashboard/PerformanceCard";
-import PerformanceTrendGraphs from "../src/components/dashboard/PerformanceTrendGraphs"; 
+import PerformanceTrendGraphs from "../src/components/dashboard/PerformanceTrendGraphs";
+import { SYSTEM_CONFIG } from "../src/utils/sensorMapping";
 import { usePageLayout } from "../src/components/layout/usePageLayout";
+import { troubleshootingHref } from "../src/components/troubleshooting/guideLinks";
 
 // The backend reads the values from WaziGate (it holds the WaziGate auth token).
 // Same origin by default: nginx (and the Vite dev server) proxy /kijanicooling/api/ to the backend.
@@ -20,8 +24,29 @@ const fetchJson = async (url) => {
   return res.json();
 };
 
+// Fix F3: if no new value has arrived for this long, the connection to the gateway is treated as lost.
+// Polling runs every 2 s, so this is about five missed polls. Troubleshooting guide G1 tells users to
+// wait 10 seconds, so keep the two in step.
+const STALE_AFTER_MS = 10000;
+const CONNECTION_CHECK_MS = 1000;
+
+const formatTime = (ms) =>
+  new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
 const Dashboard = () => {
   const [data, setData] = useState({});
+  const dataRef = useRef(data);
+
+  // Connection state for fix F3: "connecting" (first 10 s, nothing yet), "live", or "lost".
+  const [connection, setConnection] = useState("connecting");
+  const [lastUpdateAt, setLastUpdateAt] = useState(null);
+  const lastUpdateRef = useRef(null);
+  
+  // STATE: For real-time rolling chart data (last 7 readings)
+  const [historicalData, setHistoricalData] = useState({
+    energy: [],
+    gas: []
+  });
   const [liveLoaded, setLiveLoaded] = useState(false);
   const [graphs, setGraphs] = useState(cachedGraphs); // null while loading
 
@@ -73,6 +98,10 @@ const Dashboard = () => {
 
         if (Object.keys(updates).length > 0) {
           setData((prev) => ({ ...prev, ...updates }));
+          const now = Date.now();
+          lastUpdateRef.current = now;
+          setLastUpdateAt(now);
+          setConnection("live");
         }
         setLiveLoaded(true);
       } catch (e) {
@@ -80,8 +109,56 @@ const Dashboard = () => {
       }
     };
 
+    // Checked on its own timer, because a fetch to an unreachable gateway can hang for a long
+    // time without failing.
+    const startedAt = Date.now();
+    const checkConnection = () => {
+      const since = lastUpdateRef.current ?? startedAt;
+      if (Date.now() - since > STALE_AFTER_MS) setConnection("lost");
+    };
+
     fetchAllSensors();
-    const interval = setInterval(fetchAllSensors, 2000); 
+    const interval = setInterval(fetchAllSensors, 2000);
+    const checkInterval = setInterval(checkConnection, CONNECTION_CHECK_MS);
+    return () => {
+      clearInterval(interval);
+      clearInterval(checkInterval);
+    };
+  }, []);
+
+  const isLost = connection === "lost";
+  // A "--" value links to the guide that explains it: no connection → G1; one sensor missing → G4, or G1
+  // while G4 is off the Troubleshooting page (G1 also covers "--"). No link while the first readings arrive.
+  const missingHref =
+    connection === "live" ? troubleshootingHref("G4", "G1") : isLost ? troubleshootingHref("G1") : null;
+  const staleClass = isLost ? "opacity-50 transition-opacity" : "transition-opacity";
+
+  // EFFECT 2: Rolling Window for Graph Data (Updates every 20 seconds)
+  useEffect(() => {
+    const daysOfWeek = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let dayIndex = 0; 
+
+    const updateGraph = () => {
+      setHistoricalData((prev) => {
+        const latestData = dataRef.current;
+        
+        // Use raw values so empty data passes cleanly into charts (avoiding static fallbacks)
+        const currentEnergy = Number(latestData.energy_output) || 0; 
+        const currentGas = Number(latestData.gas_production) || 0;
+        
+        const currentDay = daysOfWeek[dayIndex % 7];
+        dayIndex++;
+
+        return {
+          energy: [...prev.energy, { timeLabel: currentDay, output: currentEnergy }].slice(-7),
+          gas: [...prev.gas, { timeLabel: currentDay, actual: currentGas, target: 75 }].slice(-7)
+        };
+      });
+    };
+
+    updateGraph();
+    const interval = setInterval(updateGraph, 20000);
+    
     return () => clearInterval(interval);
   }, []);
 
@@ -89,10 +166,37 @@ const Dashboard = () => {
 
   return (
     <div className="flex-1 bg-gray-50 pt-0 pb-8 px-4 sm:pr-8 sm:pl-10">
+      {isLost && (
+        <div
+          role="alert"
+          className="mt-5 flex items-start gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-5 py-4 max-w-[1348px]"
+        >
+          <TriangleAlert size={24} className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
+          <p className="text-[17px] text-gray-900 leading-snug">
+            {lastUpdateAt ? (
+              <>
+                <span className="font-bold">No new data from the gateway since {formatTime(lastUpdateAt)}. </span>
+                The readings below are the last ones received and may be out of date.{" "}
+                <Link to={troubleshootingHref("G1")} className="font-semibold text-[#2F6F37] underline underline-offset-2">
+                  What to do
+                </Link>
+              </>
+            ) : (
+              <>
+                <span className="font-bold">No data from the gateway. </span>
+                Readings will appear as soon as the gateway answers.{" "}
+                <Link to={troubleshootingHref("G1")} className="font-semibold text-[#2F6F37] underline underline-offset-2">
+                  What to do
+                </Link>
+              </>
+            )}
+          </p>
+        </div>
+      )}
       <h2 className="text-[32px] font-bold text-gray-900 mb-[22px] tracking-wide mt-5">
         System component
       </h2>
-      <div className="flex flex-col xl:flex-row gap-8 xl:items-start">
+      <div className={`flex flex-col xl:flex-row gap-8 xl:items-start ${staleClass}`}>
         
         {/* Left Column: Fixed Width 428px from xl, full width (2-up on md) below */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-6 w-full xl:w-[428px] xl:flex-shrink-0">
@@ -112,6 +216,11 @@ const Dashboard = () => {
                 </div>
               </div>
               <div className="flex flex-col flex-grow justify-start gap-1 mt-2.5">
+                <MetricRow label="Biogas pressure" value={data.pi_06_3} unit="mbar" missingHref={missingHref} />
+                <MetricRow label="Substrate Temp" value={data.ti_06_1} unit="°C" missingHref={missingHref} />
+                <MetricRow label="Biogas Temp" value={data.ti_06_4} unit="°C" missingHref={missingHref} />
+                <MetricRow label="Biomass level" value={data.lit_06} unit="% full" missingHref={missingHref} />
+                <MetricRow label="Substrate flowrate" value={data.fit_04} unit="Kg/h" missingHref={missingHref} />
                 <MetricRow label="Biogas pressure" value={data.pi_06_3} unit="mbar" />
                 <MetricRow label="Substrate temperature" value={data.ti_06_1} unit="°C" />
                 <MetricRow label="Biogas temperature" value={data.ti_06_4} unit="°C" />
@@ -133,11 +242,11 @@ const Dashboard = () => {
                 </div>
               </div>
               <div className="flex flex-col flex-grow justify-start gap-1 mt-2.5">
-                <MetricRow label="Biogas flowrate" value={data.vg1} unit="m³/h" />
-                <MetricRow label="Outlet temperature" value={data.th1} unit="°C" />
-                <MetricRow label="Inlet temperature" value={data.th2} unit="°C" />
-                <MetricRow label="Flow Rate" value={data.vc1} unit="L/min" />
-                <MetricRow label="Pressure" value={data.pg1} unit="bar" />
+                <MetricRow label="Biogas flowrate" value={data.vg1} unit="m³/h" missingHref={missingHref} />
+                <MetricRow label="Outlet temperature" value={data.th1} unit="°C" missingHref={missingHref} />
+                <MetricRow label="Inlet temperature" value={data.th2} unit="°C" missingHref={missingHref} />
+                <MetricRow label="Flow Rate" value={data.vc1} unit="L/min" missingHref={missingHref} />
+                <MetricRow label="Pressure" value={data.pg1} unit="bar" missingHref={missingHref} />
               </div>
             </div>
           </div>
@@ -182,26 +291,26 @@ const Dashboard = () => {
         </h2>
         
         {/* 3-column grid structure perfectly matches the top row width */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8 w-full max-w-[1348px]">
+        <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8 w-full max-w-[1348px] ${staleClass}`}>
           <PerformanceCard 
             label="Energy Output" 
             value={data.energy_output} 
             unit="kWh" 
-            trend={weeklyChange.ENERGY_OUTPUT} 
+            trend={weeklyChange.ENERGY_OUTPUT}
             icon="energy" 
           />
           <PerformanceCard 
             label="Gas Production" 
             value={data.gas_production} 
-            unit="m³/h" 
-            trend={weeklyChange.GAS_PRODUCTION} 
+            unit="m³/h"
+            trend={weeklyChange.GAS_PRODUCTION}
             icon="production" 
           />
           <PerformanceCard 
             label="Substrate Feeding Rate" 
             value={data.substrate_feeding_rate ? Number(data.substrate_feeding_rate).toFixed(3) : undefined} 
             unit="tons/h" 
-            trend={weeklyChange.SUBSTRATE_FEEDING_RATE} 
+            trend={weeklyChange.SUBSTRATE_FEEDING_RATE}
             icon="feeding" 
           />
         </div>
@@ -224,14 +333,28 @@ const Dashboard = () => {
 };
 
 // Reusable Helpers
-const MetricRow = ({ label, value, unit }) => (
-  <div className="flex justify-between items-center">
-    <span className="text-gray-800 text-[18px] leading-tight">{label}</span>
-    <span className="text-gray-900 text-[18px] leading-tight w-[120px] text-center">
-      <span className="font-bold">{value ?? "--"}</span> <span className="font-normal ml-1">{unit}</span>
-    </span>
-  </div>
-);
+const MetricRow = ({ label, value, unit, missingHref }) => {
+  const missing = value === undefined || value === null || value === "";
+  return (
+    <div className="flex justify-between items-center">
+      <span className="text-gray-800 text-[18px] leading-tight">{label}</span>
+      <span className="text-gray-900 text-[18px] leading-tight w-[120px] text-center">
+        {missing && missingHref ? (
+          <Link
+            to={missingHref}
+            title={`No reading for ${label}. Open the troubleshooting guide.`}
+            className="font-bold underline decoration-dotted underline-offset-4 hover:text-[#2F6F37]"
+          >
+            --<span className="sr-only"> No reading for {label}. Open the troubleshooting guide.</span>
+          </Link>
+        ) : (
+          <span className="font-bold">{missing ? "--" : value}</span>
+        )}{" "}
+        <span className="font-normal ml-1">{unit}</span>
+      </span>
+    </div>
+  );
+};
 
 const StatusRow = ({ name, status, alarm }) => {
   const hasValue = (value) => value !== undefined && value !== null && value !== "";
