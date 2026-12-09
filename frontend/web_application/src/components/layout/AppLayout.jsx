@@ -12,7 +12,7 @@ export default function AppLayout() {
   const [page, setPage] = useState({ title: "", activePage: "" });
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden text-gray-900 font-sans">
+    <div className="flex flex-col h-dvh overflow-hidden text-gray-900 font-sans">
       <div className="h-16 min-h-[64px] max-h-[64px] w-full flex-shrink-0 border-b border-gray-200 z-10">
         <Header title={page.title} />
       </div>

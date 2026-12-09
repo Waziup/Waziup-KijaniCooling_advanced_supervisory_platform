@@ -11,7 +11,7 @@ export default function ReportsAndAnalytics() {
         
         {/* Section 1: Overview Metrics */}
         <section className="flex-shrink-0">
-          <h2 className="text-[32px] font-bold text-gray-900 mb-3 mt-2 tracking-wide">
+          <h2 className="text-[24px] sm:text-[32px] font-bold text-gray-900 mb-3 mt-2 tracking-wide">
             Overview Metrics
           </h2>
           
@@ -69,8 +69,8 @@ export default function ReportsAndAnalytics() {
         </section>
 
         {/* Section 2: Detailed Visualizations */}
-        <section className="flex-1 flex flex-col min-h-[200px]">
-          <h2 className="text-[32px] font-bold text-gray-900 mb-3 tracking-wide">
+        <section className="flex flex-col lg:flex-1 lg:min-h-[200px]">
+          <h2 className="text-[24px] sm:text-[32px] font-bold text-gray-900 mb-3 tracking-wide">
             Detailed Visualizations
           </h2>
           
@@ -78,8 +78,8 @@ export default function ReportsAndAnalytics() {
             
             {/* Pie Chart Card - Updated Border */}
             <div className="bg-white rounded-xl shadow-sm border border-green-300 p-5 flex flex-col h-full">
-              <h3 className="text-[24px] font-bold text-gray-900 leading-none mb-4">Device Status Overview</h3>
-              <div className="flex-1 flex items-center justify-center gap-6">
+              <h3 className="text-[20px] sm:text-[24px] font-bold text-gray-900 leading-none mb-4">Device Status Overview</h3>
+              <div className="flex-1 flex flex-wrap items-center justify-center gap-6">
                 <div className="w-32 h-32 rounded-full relative" style={{ background: "conic-gradient(#F59E0B 0% 12%, #DC2626 12% 24%, #68D391 24% 100%)" }}></div>
                 <div className="flex flex-col gap-3 text-[14px] font-medium text-gray-600">
                   <div className="flex items-center justify-between gap-4">
@@ -100,7 +100,7 @@ export default function ReportsAndAnalytics() {
 
             {/* Line Chart Card - Updated Border */}
             <div className="bg-white rounded-xl shadow-sm border border-green-300 p-5 flex flex-col h-full">
-              <h3 className="text-[24px] font-bold text-gray-900 leading-none mb-4">Alert Frequency</h3>
+              <h3 className="text-[20px] sm:text-[24px] font-bold text-gray-900 leading-none mb-4">Alert Frequency</h3>
               <div className="flex-1 relative w-full h-full min-h-[180px] lg:min-h-0 flex flex-col justify-between">
                 <div className="absolute left-0 top-0 h-[85%] flex flex-col justify-between text-[12px] font-medium text-gray-500">
                   <span>40</span><span>30</span><span>20</span><span>10</span><span>0</span>
@@ -132,7 +132,7 @@ export default function ReportsAndAnalytics() {
 
             {/* Area Chart Card - Updated Border */}
             <div className="bg-white rounded-xl shadow-sm border border-green-300 p-5 flex flex-col h-full">
-              <h3 className="text-[24px] font-bold text-gray-900 leading-none mb-4">Biogas Trend</h3>
+              <h3 className="text-[20px] sm:text-[24px] font-bold text-gray-900 leading-none mb-4">Biogas Trend</h3>
               <div className="flex-1 relative w-full h-full min-h-[180px] lg:min-h-0 flex flex-col justify-between">
                 <div className="absolute left-0 top-0 h-[85%] flex flex-col justify-between text-[12px] font-medium text-gray-500">
                   <span>160</span><span>120</span><span>80</span><span>40</span><span>0</span>
@@ -148,8 +148,8 @@ export default function ReportsAndAnalytics() {
                   <path d="M0,40 Q15,30 25,50 T60,20 T100,10 L100,100 L0,100 Z" fill="#BAE6FD" opacity="0.6"/>
                   <path d="M0,40 Q15,30 25,50 T60,20 T100,10" fill="none" stroke="#38BDF8" strokeWidth="2.5" vectorEffect="non-scaling-stroke"/>
                 </svg>
-                <div className="absolute bottom-0 left-8 right-0 flex justify-between text-[12px] font-medium text-gray-500">
-                  <span>Day 1</span><span>Day 2</span><span>Day 3</span><span>Day 4</span><span>Day 5</span><span>Day 7</span>
+                <div className="absolute bottom-0 left-8 right-0 flex justify-between whitespace-nowrap text-[12px] font-medium text-gray-500">
+                  <span>Day 1</span><span className="max-[359px]:hidden">Day 2</span><span>Day 3</span><span className="max-[359px]:hidden">Day 4</span><span>Day 5</span><span className="max-[359px]:hidden">Day 6</span><span>Day 7</span>
                 </div>
               </div>
             </div>
@@ -158,8 +158,8 @@ export default function ReportsAndAnalytics() {
         </section>
 
         {/* Section 3: Insights & Analysis */}
-        <section className="flex-1 flex flex-col min-h-[200px]">
-          <h2 className="text-[32px] font-bold text-gray-900 mb-3 tracking-wide">
+        <section className="flex flex-col lg:flex-1 lg:min-h-[200px]">
+          <h2 className="text-[24px] sm:text-[32px] font-bold text-gray-900 mb-3 tracking-wide">
             Insights & Analysis
           </h2>
           
@@ -167,7 +167,7 @@ export default function ReportsAndAnalytics() {
             
             {/* Bar Chart Card - Updated Border */}
             <div className="bg-white rounded-xl shadow-sm border border-green-300 p-5 flex flex-col h-full">
-              <h3 className="text-[24px] font-bold text-gray-900 leading-none mb-4">Severity Breakdown</h3>
+              <h3 className="text-[20px] sm:text-[24px] font-bold text-gray-900 leading-none mb-4">Severity Breakdown</h3>
               <div className="flex-1 relative w-full h-full min-h-[180px] lg:min-h-0 flex flex-col justify-between pt-1">
                 <div className="absolute left-0 top-1 h-[80%] flex flex-col justify-between text-[12px] font-medium text-gray-500">
                   <span>160</span><span>120</span><span>80</span><span>40</span><span>0</span>
@@ -180,16 +180,16 @@ export default function ReportsAndAnalytics() {
                   <div className="border-b border-gray-400 w-full h-0"></div>
                 </div>
                 <div className="absolute left-10 right-0 top-1 h-[80%] flex items-end justify-around px-2">
-                  <div className="w-14 bg-black rounded-t-sm h-[10%]"></div>
-                  <div className="w-14 bg-black rounded-t-sm h-[25%]"></div>
-                  <div className="w-14 bg-black rounded-t-sm h-[50%]"></div>
-                  <div className="w-14 bg-black rounded-t-sm h-[95%]"></div>
+                  <div className="w-[18%] max-w-14 bg-black rounded-t-sm h-[10%]"></div>
+                  <div className="w-[18%] max-w-14 bg-black rounded-t-sm h-[25%]"></div>
+                  <div className="w-[18%] max-w-14 bg-black rounded-t-sm h-[50%]"></div>
+                  <div className="w-[18%] max-w-14 bg-black rounded-t-sm h-[95%]"></div>
                 </div>
-                <div className="absolute bottom-0 left-10 right-0 flex justify-around text-[14px] text-gray-600 font-bold px-2">
-                  <span className="w-14 text-center">Critical</span>
-                  <span className="w-14 text-center">High</span>
-                  <span className="w-14 text-center">Medium</span>
-                  <span className="w-14 text-center">Low</span>
+                <div className="absolute bottom-0 left-10 right-0 flex justify-around text-[11px] sm:text-[14px] text-gray-600 font-bold px-2">
+                  <span className="flex-1 text-center whitespace-nowrap">Critical</span>
+                  <span className="flex-1 text-center whitespace-nowrap">High</span>
+                  <span className="flex-1 text-center whitespace-nowrap">Medium</span>
+                  <span className="flex-1 text-center whitespace-nowrap">Low</span>
                 </div>
               </div>
             </div>
@@ -197,16 +197,16 @@ export default function ReportsAndAnalytics() {
             {/* AI/ML Insights Text Card - Updated Border */}
             <div className="bg-white rounded-xl shadow-sm border border-green-300 p-6 flex flex-col h-full justify-between">
               <div>
-                <h3 className="text-[24px] font-bold text-gray-900 leading-none mb-4">AI/ML Report & Insights</h3>
+                <h3 className="text-[20px] sm:text-[24px] font-bold text-gray-900 leading-none mb-4">AI/ML Report & Insights</h3>
                 
-                <p className="text-[18px] text-gray-700 leading-relaxed mb-4">
+                <p className="text-[16px] sm:text-[18px] text-gray-700 leading-relaxed mb-4">
                   Leverage advanced analytics to uncover hidden patterns and predict future outcomes.
                 </p>
-                <p className="text-[18px] text-gray-700 leading-relaxed">
+                <p className="text-[16px] sm:text-[18px] text-gray-700 leading-relaxed">
                   The AI model identified an anomalous pressure spike in Reactor 3, predicting a 15% probability of system overload within the next 48 hours. Recommended action: initiate phase-B cooling protocol.
                 </p>
               </div>
-              <button className="w-fit px-6 py-2.5 bg-[#F8D300] hover:bg-yellow-400 text-black text-[18px] font-bold rounded shadow-sm transition-colors mt-4">
+              <button className="w-fit px-6 py-2.5 bg-[#F8D300] hover:bg-yellow-400 text-black text-[16px] sm:text-[18px] font-bold rounded shadow-sm transition-colors mt-4">
                 View Full Report
               </button>
             </div>
