@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { TriangleAlert } from "lucide-react";
 import PerformanceCard from "../src/components/dashboard/PerformanceCard";
 import PerformanceTrendGraphs from "../src/components/dashboard/PerformanceTrendGraphs";
-import { SYSTEM_CONFIG } from "../src/utils/sensorMapping";
 import { usePageLayout } from "../src/components/layout/usePageLayout";
 import { troubleshootingHref } from "../src/components/troubleshooting/guideLinks";
 
@@ -35,18 +34,12 @@ const formatTime = (ms) =>
 
 const Dashboard = () => {
   const [data, setData] = useState({});
-  const dataRef = useRef(data);
 
   // Connection state for fix F3: "connecting" (first 10 s, nothing yet), "live", or "lost".
   const [connection, setConnection] = useState("connecting");
   const [lastUpdateAt, setLastUpdateAt] = useState(null);
   const lastUpdateRef = useRef(null);
-  
-  // STATE: For real-time rolling chart data (last 7 readings)
-  const [historicalData, setHistoricalData] = useState({
-    energy: [],
-    gas: []
-  });
+
   const [liveLoaded, setLiveLoaded] = useState(false);
   const [graphs, setGraphs] = useState(cachedGraphs); // null while loading
 
@@ -133,35 +126,6 @@ const Dashboard = () => {
     connection === "live" ? troubleshootingHref("G4", "G1") : isLost ? troubleshootingHref("G1") : null;
   const staleClass = isLost ? "opacity-50 transition-opacity" : "transition-opacity";
 
-  // EFFECT 2: Rolling Window for Graph Data (Updates every 20 seconds)
-  useEffect(() => {
-    const daysOfWeek = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    let dayIndex = 0; 
-
-    const updateGraph = () => {
-      setHistoricalData((prev) => {
-        const latestData = dataRef.current;
-        
-        // Use raw values so empty data passes cleanly into charts (avoiding static fallbacks)
-        const currentEnergy = Number(latestData.energy_output) || 0; 
-        const currentGas = Number(latestData.gas_production) || 0;
-        
-        const currentDay = daysOfWeek[dayIndex % 7];
-        dayIndex++;
-
-        return {
-          energy: [...prev.energy, { timeLabel: currentDay, output: currentEnergy }].slice(-7),
-          gas: [...prev.gas, { timeLabel: currentDay, actual: currentGas, target: 75 }].slice(-7)
-        };
-      });
-    };
-
-    updateGraph();
-    const interval = setInterval(updateGraph, 20000);
-    
-    return () => clearInterval(interval);
-  }, []);
-
   usePageLayout("Dashboard", "dashboard");
 
   return (
@@ -217,15 +181,10 @@ const Dashboard = () => {
               </div>
               <div className="flex flex-col flex-grow justify-start gap-1 mt-2.5">
                 <MetricRow label="Biogas pressure" value={data.pi_06_3} unit="mbar" missingHref={missingHref} />
-                <MetricRow label="Substrate Temp" value={data.ti_06_1} unit="°C" missingHref={missingHref} />
-                <MetricRow label="Biogas Temp" value={data.ti_06_4} unit="°C" missingHref={missingHref} />
+                <MetricRow label="Substrate temperature" value={data.ti_06_1} unit="°C" missingHref={missingHref} />
+                <MetricRow label="Biogas temperature" value={data.ti_06_4} unit="°C" missingHref={missingHref} />
                 <MetricRow label="Biomass level" value={data.lit_06} unit="% full" missingHref={missingHref} />
                 <MetricRow label="Substrate flowrate" value={data.fit_04} unit="Kg/h" missingHref={missingHref} />
-                <MetricRow label="Biogas pressure" value={data.pi_06_3} unit="mbar" />
-                <MetricRow label="Substrate temperature" value={data.ti_06_1} unit="°C" />
-                <MetricRow label="Biogas temperature" value={data.ti_06_4} unit="°C" />
-                <MetricRow label="Biomass level" value={data.lit_06} unit="% full" />
-                <MetricRow label="Substrate flowrate" value={data.fit_04} unit="Kg/h" />
               </div>
             </div>
           </div>
