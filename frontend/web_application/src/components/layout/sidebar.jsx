@@ -55,7 +55,7 @@ const Sidebar = ({ activePage }) => {
 
     <aside
       id="app-sidebar"
-      className={`fixed left-0 top-[64px] w-[265px] h-[calc(100vh-64px)] bg-[#7CBE83] flex flex-col z-40 border-r border-black/5 overflow-y-auto transition-[transform,visibility] duration-200 lg:translate-x-0 lg:visible ${
+      className={`fixed left-0 top-[64px] bottom-0 w-[265px] bg-[#7CBE83] flex flex-col z-40 border-r border-black/5 overflow-y-auto transition-[transform,visibility] duration-200 lg:translate-x-0 lg:visible ${
         drawerOpen ? 'translate-x-0' : '-translate-x-full invisible'
       }`}
     >
@@ -86,7 +86,7 @@ const Sidebar = ({ activePage }) => {
       </nav>
 
       {/* Bottom Links */}
-      <div className="px-4 pb-8 space-y-1 border-t border-black/10 pt-4">
+      <div className="px-4 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-1 border-t border-black/10 pt-4">
         {bottomNav.map((item) => (
           <Link 
             key={item.name} 
