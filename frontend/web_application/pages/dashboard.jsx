@@ -14,6 +14,9 @@ const ENERGY_HISTORY_API_URL = `${API_BASE_URL}/dashboard-energy-output-history`
 const BIOGAS_HISTORY_API_URL = `${API_BASE_URL}/dashboard-biogas-production`;
 const GRAPHS_REFRESH_INTERVAL = 5 * 60 * 1000; // hourly values: refreshing every 5 minutes is enough
 
+// How the backend aggregates the readings of the weekly metrics and graphs (AGGREGATION_METHOD in main.py)
+const AGGREGATION_LABELS = { MEAN: "Average", MEDIAN: "Median", MODE: "Most frequent value" };
+
 // Last graph data, kept while navigating between pages so the graphs show immediately on return
 let cachedGraphs = null;
 
@@ -43,7 +46,9 @@ const Dashboard = () => {
   const [liveLoaded, setLiveLoaded] = useState(false);
   const [graphs, setGraphs] = useState(cachedGraphs); // null while loading
 
+  const weeklyValues = data.weekly_values || {};
   const weeklyChange = data.weekly_change || {};
+  const aggregationLabel = AGGREGATION_LABELS[data.aggregation_method];
 
   // Graphs: hourly values over the last 7 days, loaded once the live data is displayed
   useEffect(() => {
@@ -55,6 +60,7 @@ const Dashboard = () => {
           fetchJson(BIOGAS_HISTORY_API_URL)
         ]);
         cachedGraphs = {
+          method: energy.method,
           energy: energy.values.map((p) => ({ time: p.time, output: p.value })),
           gas: biogas.values.map((p) => ({ time: p.time, actual: p.value, target: biogas.target }))
         };
@@ -248,26 +254,31 @@ const Dashboard = () => {
         <h2 className="text-[32px] font-bold text-gray-900 mb-[22px] tracking-wide">
           Weekly Performance Metrics
         </h2>
-        
+        {aggregationLabel && (
+          <p className="text-[17px] text-gray-600 -mt-3 mb-[22px]">
+            {aggregationLabel} of the last 7 days, compared with the 7 days before.
+          </p>
+        )}
+
         {/* 3-column grid structure perfectly matches the top row width */}
         <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8 w-full max-w-[1348px] ${staleClass}`}>
           <PerformanceCard 
             label="Energy Output" 
-            value={data.energy_output} 
+            value={weeklyValues.ENERGY_OUTPUT}
             unit="kWh" 
             trend={weeklyChange.ENERGY_OUTPUT}
             icon="energy" 
           />
           <PerformanceCard 
             label="Gas Production" 
-            value={data.gas_production} 
+            value={weeklyValues.GAS_PRODUCTION}
             unit="m³/h"
             trend={weeklyChange.GAS_PRODUCTION}
             icon="production" 
           />
           <PerformanceCard 
             label="Substrate Feeding Rate" 
-            value={data.substrate_feeding_rate ? Number(data.substrate_feeding_rate).toFixed(3) : undefined} 
+            value={weeklyValues.SUBSTRATE_FEEDING_RATE}
             unit="tons/h" 
             trend={weeklyChange.SUBSTRATE_FEEDING_RATE}
             icon="feeding" 
@@ -283,6 +294,7 @@ const Dashboard = () => {
             energyData={graphs?.energy}
             gasData={graphs?.gas}
             loading={!graphs}
+            aggregationLabel={AGGREGATION_LABELS[graphs?.method]}
           />
         </div>
         

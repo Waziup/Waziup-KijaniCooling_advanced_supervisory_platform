@@ -12,6 +12,7 @@ from backend.data_ingestion.virtual_plant.biodigester_server.run_plant import ru
 from backend.data_ingestion.edge_supervisory_client.run_client import run_supervisory_client
 from backend.data_ingestion.wazigate.wazigate_EdgeMQTT_util import init_mqtt
 from util_api.api_server import run_api_server
+from util_api import aggregation
 
 WAZIGATE_CONFIG_FILE = "backend/data_ingestion/config/asb_wazigate_config.json"
 
@@ -20,8 +21,17 @@ START_VIRTUAL_PLANT = True
 START_PLANT_SUPERVISORY_CLIENT = True
 START_API_SERVER = True
 
+# How the dashboard weekly performance metrics (Energy Output, Gas Production, Substrate Feeding Rate cards
+# and the Energy Output Trend / Actual vs Target Gas Production graphs) aggregate the readings of the last 7 days:
+#   aggregation.MEAN   - average, the usual choice for rates and energy (mean rate x hours = total)
+#   aggregation.MEDIAN - middle reading, not pulled by short spikes or dropouts (sensor glitches, outages)
+#   aggregation.MODE   - most frequent reading (rounded to 3 significant digits), for steady or discrete values
+AGGREGATION_METHOD = aggregation.MEAN
+
 def main():
     print("[MAIN] Starting system...")
+    aggregation.set_method(AGGREGATION_METHOD)
+    print(f"[MAIN] Dashboard aggregation method: {aggregation.get_method()}")
     #init_mqtt()
 
     threads = []

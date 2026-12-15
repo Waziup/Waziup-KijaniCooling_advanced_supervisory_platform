@@ -1,16 +1,16 @@
 """
 Dashboard API service for KijaniCooling ASB system.
-Returns the latest WaziGate sensor values and weekly performance metrics shown on the dashboard.
+Returns the latest WaziGate sensor values and the weekly performance metrics shown on the dashboard.
+The weekly metrics aggregate the readings of the last 7 days with the method set in main.py (MEAN, MEDIAN or MODE).
 """
 
-import threading
-import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import timedelta
 
 from flask import Blueprint, jsonify
 
 from data_ingestion.wazigate import wazigate_EdgeAPI_util
-from util_api.history_cache import HourlySensorHistory
+from util_api import aggregation
+from util_api.history_cache import SensorHistory, current_hour, round_value
 
 BIODIGESTER_DEVICE_NAME = "KijaniCooling ASB-biodigester"
 CHILLER_DEVICE_NAME = "KijaniCooling ASB-chiller"
@@ -26,26 +26,23 @@ DASHBOARD_SENSORS = {
         "si_07", "al_07",                                       # digestate pump status and alarm
         "si_06", "al_06"                                        # substrate recycling pump status and alarm
     ],
-    CHILLER_DEVICE_NAME: ["vg1", "th1", "th2", "vc1", "pg1", "cc1", "cc2", "ch1"],
-    METRICS_DEVICE_NAME: ["energy_output", "gas_production", "substrate_feeding_rate"]
+    CHILLER_DEVICE_NAME: ["vg1", "th1", "th2", "vc1", "pg1", "cc1", "cc2", "ch1"]
+    # The metrics device (energy output, gas production, substrate feeding rate) is shown as weekly aggregates,
+    # see compute_weekly_metrics()
 }
 
 # Weekly performance metrics, computed from the metrics device value history on WaziGate
 WEEKLY_METRICS = ["energy_output", "gas_production", "substrate_feeding_rate"]
-WEEKLY_TRENDS_REFRESH_INTERVAL = 600 # in seconds; reading 2 weeks of history is too heavy for every dashboard poll
+WEEK_DAYS = 7
 
 dashboard_api = Blueprint("dashboard_api", __name__, url_prefix="/kijanicooling/api/v1")
 
-# Hourly averages over the last 7 days for the dashboard graphs
-energy_output_history = HourlySensorHistory(METRICS_DEVICE_NAME, "energy_output")
-gas_production_history = HourlySensorHistory(METRICS_DEVICE_NAME, "gas_production")
+# Readings of the metrics over the last 2 weeks: this week for the cards and graphs, the previous one for the % change
+metric_histories = {metric: SensorHistory(METRICS_DEVICE_NAME, metric, days=2 * WEEK_DAYS) for metric in WEEKLY_METRICS}
 
 def preload_history():
-    energy_output_history.preload()
-    gas_production_history.preload()
-
-_weekly_cache = {"data": None, "updated": 0}
-_weekly_lock = threading.Lock()
+    for history in metric_histories.values():
+        history.preload()
 
 def get_device_sensor_values(device_name, sensor_keys, data=None):
     # Look up the WaziGate IDs in the config file, then read the latest sensor values from WaziGate
@@ -67,77 +64,37 @@ def get_device_sensor_values(device_name, sensor_keys, data=None):
         values[sensor_key] = wazigate_values.get(sensor_id) if sensor_id else None
     return values
 
-def daily_averages(values, days):
-    # Average the values of each day, {date string: average or None}
-    sums = {d: [0.0, 0] for d in days}
-    for item in values:
-        day = str(item.get("time", ""))[:10] # "YYYY-MM-DD..." timestamp
-        if day in sums and isinstance(item.get("value"), (int, float)):
-            sums[day][0] += item["value"]
-            sums[day][1] += 1
-    return {d: (round(s / n, 3) if n else None) for d, (s, n) in sums.items()}
-
 def percent_change(previous, current):
     if previous is None or current is None or previous == 0:
         return None
     return round((current - previous) / abs(previous) * 100, 1)
 
-def mean(values):
-    values = [v for v in values if v is not None]
-    return sum(values) / len(values) if values else None
-
 def compute_weekly_metrics():
     """
-    Read the last 14 days of the metrics device history from WaziGate and return:
-      trends: daily averages over the last 7 days, [{"date", "day", "ENERGY_OUTPUT", ...}]
-      change: % change of the last 7 days average compared to the previous 7 days, {"ENERGY_OUTPUT": .., ...}
+    Aggregate the cached metrics history with the method set in main.py (MEAN, MEDIAN or MODE) and return:
+      values: aggregate of the last 7 days (the last 168 hours, as in the graphs), {"ENERGY_OUTPUT": .., ...}
+      change: % change of that aggregate compared to the 7 days before, {"ENERGY_OUTPUT": .., ...}
+      trends: aggregate of each of the last 7 days (UTC), [{"date", "day", "ENERGY_OUTPUT", ...}]
+    Values are None until the history is loaded from WaziGate (the cache loads in the background).
     """
-    data = wazigate_EdgeAPI_util.load_json()
-    device = data.get("devices", {}).get(METRICS_DEVICE_NAME, {})
-    device_id = device.get("device_id")
-    if not device_id:
-        raise Exception(f"device_id not set for {METRICS_DEVICE_NAME}")
+    this_week_end = current_hour()
+    this_week_start = this_week_end - timedelta(hours=WEEK_DAYS * 24 - 1)
+    previous_week_end = this_week_start - timedelta(hours=1)
+    previous_week_start = this_week_start - timedelta(days=WEEK_DAYS)
+    today = this_week_end.replace(hour=0)
+    days = [today - timedelta(days=i) for i in range(WEEK_DAYS - 1, -1, -1)] # oldest first
 
-    now = datetime.now(timezone.utc)
-    today = now.date()
-    days = [(today - timedelta(days=i)).isoformat() for i in range(13, -1, -1)] # oldest first
-    from_time = datetime.combine(today - timedelta(days=13), datetime.min.time(), tzinfo=timezone.utc)
-
-    averages = {}
-    for metric in WEEKLY_METRICS:
-        sensor_id = device.get("sensors", {}).get(metric, {}).get("wazigate_id")
-        history = wazigate_EdgeAPI_util.get_sensor_values(device_id, sensor_id, from_time, now) if sensor_id else []
-        averages[metric] = daily_averages(history, days)
-
-    this_week, previous_week = days[7:], days[:7]
-    trends = []
-    for d in this_week:
-        point = {"date": d, "day": date.fromisoformat(d).strftime("%a")}
-        point.update({metric.upper(): averages[metric][d] for metric in WEEKLY_METRICS})
-        trends.append(point)
-    change = {
-        metric.upper(): percent_change(
-            mean(averages[metric][d] for d in previous_week),
-            mean(averages[metric][d] for d in this_week)
-        )
-        for metric in WEEKLY_METRICS
-    }
-    return {"trends": trends, "change": change}
-
-def refresh_weekly_metrics():
-    try:
-        _weekly_cache["data"] = compute_weekly_metrics()
-    except Exception as e:
-        print(f"[DASHBOARD API] Error computing weekly metrics: {e}")
-    finally:
-        _weekly_cache["updated"] = time.time()
-        _weekly_lock.release()
-
-def get_weekly_metrics():
-    # Return the cached weekly metrics; refresh them in the background when outdated
-    if time.time() - _weekly_cache["updated"] > WEEKLY_TRENDS_REFRESH_INTERVAL and _weekly_lock.acquire(blocking=False):
-        threading.Thread(target=refresh_weekly_metrics, name="WeeklyMetricsThread", daemon=True).start()
-    return _weekly_cache["data"] or {"trends": [], "change": {}}
+    values, change = {}, {}
+    trends = [{"date": d.date().isoformat(), "day": d.strftime("%a")} for d in days]
+    for metric, history in metric_histories.items():
+        key = metric.upper()
+        this_week = aggregation.aggregate(history.readings(this_week_start, this_week_end, wait=False))
+        previous_week = aggregation.aggregate(history.readings(previous_week_start, previous_week_end, wait=False))
+        values[key] = round_value(this_week)
+        change[key] = percent_change(previous_week, this_week)
+        for point, d in zip(trends, days):
+            point[key] = round_value(aggregation.aggregate(history.readings(d, d + timedelta(hours=23), wait=False)))
+    return {"values": values, "change": change, "trends": trends}
 
 @dashboard_api.route("/dashboard-biodigester", methods=["GET"])
 def get_dashboard_biodigester():
@@ -160,23 +117,30 @@ def get_dashboard_biodigester():
     if errors == len(DASHBOARD_SENSORS):
         return jsonify({"error": "Failed to read sensor values from WaziGate"}), 502
 
-    weekly = get_weekly_metrics()
+    weekly = compute_weekly_metrics()
     values["GAS_PRODUCTION_TARGET"] = data.get("gas_production_target")
+    values["AGGREGATION_METHOD"] = aggregation.get_method()
+    values["WEEKLY_VALUES"] = weekly["values"]
     values["WEEKLY_CHANGE"] = weekly["change"]
     values["WEEKLY_TRENDS"] = weekly["trends"]
     return jsonify(values)
 
 @dashboard_api.route("/dashboard-energy-output-history", methods=["GET"])
 def get_dashboard_energy_output_history():
-    # Hourly energy output (kWh) over the last 7 days
-    return jsonify({"values": energy_output_history.get()})
+    # Hourly energy output (kWh) over the last 7 days, each hour aggregated with the method set in main.py
+    return jsonify({"method": aggregation.get_method(), "values": metric_histories["energy_output"].hourly(WEEK_DAYS)})
 
 @dashboard_api.route("/dashboard-biogas-production", methods=["GET"])
 def get_dashboard_biogas_production():
-    # Hourly gas production (m3/h) over the last 7 days, with the target gas production
+    # Hourly gas production (m3/h) over the last 7 days, each hour aggregated with the method set in main.py,
+    # with the target gas production
     try:
         target = wazigate_EdgeAPI_util.load_json().get("gas_production_target")
     except Exception as e:
         print(f"[DASHBOARD API] Error loading config: {e}")
         target = None
-    return jsonify({"target": target, "values": gas_production_history.get()})
+    return jsonify({
+        "method": aggregation.get_method(),
+        "target": target,
+        "values": metric_histories["gas_production"].hourly(WEEK_DAYS)
+    })

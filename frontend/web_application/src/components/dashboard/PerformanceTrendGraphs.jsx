@@ -16,7 +16,11 @@ const GraphPlaceholder = ({ text }) => (
 
 const hasValues = (data, key) => Array.isArray(data) && data.some((p) => p[key] !== null && p[key] !== undefined);
 
-const PerformanceTrendGraphs = ({ energyData, gasData, loading }) => {
+// e.g. " (median of each hour)": how the readings of each hour are aggregated (AGGREGATION_METHOD in main.py)
+const aggregationNote = (label) => (label ? ` (${label.toLowerCase()} of each hour)` : '');
+
+const PerformanceTrendGraphs = ({ energyData, gasData, loading, aggregationLabel }) => {
+  const note = aggregationNote(aggregationLabel);
   return (
     <div className="w-full font-sans mt-[20px]">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -25,7 +29,7 @@ const PerformanceTrendGraphs = ({ energyData, gasData, loading }) => {
         <div className="bg-white rounded-xl border border-green-400 p-6 shadow-sm flex flex-col">
           <div className="mb-6">
             <h3 className="text-[24px] font-bold text-gray-900 leading-none mb-2">Energy Output Trend</h3>
-            <p className="text-sm text-gray-500">Hourly output energy over the last 7 days.</p>
+            <p className="text-sm text-gray-500">Hourly output energy over the last 7 days{note}.</p>
           </div>
           <div className="h-[250px] w-full flex justify-center flex-grow">
             {loading ? <GraphPlaceholder text="Loading energy output history..." /> : !hasValues(energyData, 'output') ? <GraphPlaceholder text="No energy output data for the last 7 days" /> : (
@@ -63,7 +67,7 @@ const PerformanceTrendGraphs = ({ energyData, gasData, loading }) => {
         <div className="bg-white rounded-xl border border-green-400 p-6 shadow-sm flex flex-col">
           <div className="mb-6">
             <h3 className="text-[24px] font-bold text-gray-900 leading-none mb-2">Actual vs Target Gas Production</h3>
-            <p className="text-sm text-gray-500">Hourly gas production over the last 7 days compared to target.</p>
+            <p className="text-sm text-gray-500">Hourly gas production over the last 7 days{note}, compared to target.</p>
           </div>
           <div className="h-[250px] w-full flex justify-center flex-grow">
             {loading ? <GraphPlaceholder text="Loading gas production history..." /> : !hasValues(gasData, 'actual') ? <GraphPlaceholder text="No gas production data for the last 7 days" /> : (

@@ -1,7 +1,9 @@
 """
-Hourly sensor history cache for KijaniCooling ASB system dashboard graphs.
-Keeps hourly averages of a WaziGate sensor over the last days. The first load reads the full period from WaziGate,
-later refreshes only read the values posted since the previous refresh, so serving the graphs stays fast.
+Sensor history cache for KijaniCooling ASB system dashboard.
+Keeps the readings of a WaziGate sensor over the last days, grouped by hour, for the weekly performance metrics
+and the trend graphs. The first load reads the full period from WaziGate, later refreshes only read the values
+posted since the previous refresh, so serving the dashboard stays fast.
+The raw readings are kept (not only hourly sums) so they can be aggregated with the MEAN, MEDIAN or MODE.
 """
 
 import re
@@ -10,32 +12,42 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from data_ingestion.wazigate import wazigate_EdgeAPI_util
+from util_api import aggregation
 
 show_debug_print = True
 
-class HourlySensorHistory:
-    def __init__(self, device_name, sensor_key, days=7, refresh_interval=300):
+class SensorHistory:
+    def __init__(self, device_name, sensor_key, days=14, refresh_interval=300):
         self.device_name = device_name
         self.sensor_key = sensor_key
-        self.days = days
+        self.days = days                            # period kept in the cache
         self.refresh_interval = refresh_interval    # in seconds
-        self._buckets = {}                          # {hour datetime (UTC): [sum, count]}
+        self._buckets = {}                          # {hour datetime (UTC): [readings]}, replaced (not changed) on refresh
         self._fetched_until = None                  # values up to this time are in the buckets
         self._ids = None                            # (device_id, sensor_id) the buckets belong to
         self._loaded = False                        # True once a refresh succeeded
         self._updated = 0                           # time of the last refresh attempt
         self._lock = threading.Lock()
 
-    def get(self):
-        # Hourly averages, oldest first: [{"time": "YYYY-MM-DDTHH:00:00Z", "value": average or None}]
-        if not self._loaded:
-            with self._lock: # first load: wait for the data
-                if not self._loaded:
-                    self._refresh()
-        elif time.time() - self._updated > self.refresh_interval and self._lock.acquire(blocking=False):
-            # serve the cached values and refresh them in the background
-            threading.Thread(target=self._refresh_and_release, name=f"History-{self.sensor_key}", daemon=True).start()
-        return self._points()
+    @property
+    def loaded(self):
+        return self._loaded
+
+    def hourly(self, days=7, wait=True):
+        # Hourly aggregates over the last days, oldest first: [{"time": "YYYY-MM-DDTHH:00:00Z", "value": .. or None}]
+        buckets = self._fresh_buckets(wait)
+        start = current_hour() - timedelta(hours=days * 24 - 1)
+        points = []
+        for i in range(days * 24):
+            hour = start + timedelta(hours=i)
+            value = aggregation.aggregate(buckets.get(hour, ()))
+            points.append({"time": hour.strftime("%Y-%m-%dT%H:00:00Z"), "value": round_value(value)})
+        return points
+
+    def readings(self, from_hour, to_hour, wait=True):
+        # All readings from the start of from_hour to the end of to_hour (UTC hours)
+        buckets = self._fresh_buckets(wait)
+        return [v for hour, values in buckets.items() if from_hour <= hour <= to_hour for v in values]
 
     def preload(self, retry_interval=30):
         # Fill the cache in the background (e.g. when the API server starts),
@@ -48,6 +60,17 @@ class HourlySensorHistory:
                 if not self._loaded:
                     time.sleep(retry_interval)
         threading.Thread(target=run, name=f"Preload-{self.sensor_key}", daemon=True).start()
+
+    def _fresh_buckets(self, wait):
+        # Return the cached buckets, refreshing them when outdated:
+        # first load with wait=True: wait for the data; otherwise refresh in the background and serve the cache
+        if not self._loaded and wait:
+            with self._lock:
+                if not self._loaded:
+                    self._refresh()
+        elif time.time() - self._updated > self.refresh_interval and self._lock.acquire(blocking=False):
+            threading.Thread(target=self._refresh_and_release, name=f"History-{self.sensor_key}", daemon=True).start()
+        return self._buckets
 
     def _refresh_and_release(self):
         try:
@@ -62,23 +85,21 @@ class HourlySensorHistory:
             ids = (device.get("device_id"), device.get("sensors", {}).get(self.sensor_key, {}).get("wazigate_id"))
             if not all(ids):
                 raise Exception(f"WaziGate IDs not set for {self.device_name}/ {self.sensor_key}")
-            if ids != self._ids: # device or sensor recreated on WaziGate: start over
-                self._buckets, self._fetched_until, self._ids = {}, None, ids
+            fetched_until = self._fetched_until if ids == self._ids else None # device or sensor recreated: start over
 
             now = datetime.now(timezone.utc).replace(microsecond=0)
-            start = self._first_hour(now)
-            from_time = max(self._fetched_until + timedelta(seconds=1), start) if self._fetched_until else start
+            start = now.replace(minute=0, second=0) - timedelta(hours=self.days * 24 - 1)
+            from_time = max(fetched_until + timedelta(seconds=1), start) if fetched_until else start
             values = wazigate_EdgeAPI_util.get_sensor_values(ids[0], ids[1], from_time, now)
 
+            # Build new buckets and swap them in, so readers never see a half-updated cache
+            old = self._buckets if fetched_until else {}
+            buckets = {h: list(v) for h, v in old.items() if h >= start} # drop hours older than the period
             for item in values:
                 value, hour = item.get("value"), parse_hour(item.get("time"))
-                if hour is None or isinstance(value, bool) or not isinstance(value, (int, float)):
-                    continue
-                bucket = self._buckets.setdefault(hour, [0.0, 0])
-                bucket[0] += value
-                bucket[1] += 1
-            self._buckets = {h: b for h, b in self._buckets.items() if h >= start} # drop hours older than the period
-            self._fetched_until = now
+                if hour is not None and hour >= start and aggregation.is_number(value):
+                    buckets.setdefault(hour, []).append(value)
+            self._buckets, self._fetched_until, self._ids = buckets, now, ids
             self._loaded = True
             if show_debug_print: print(f"[HISTORY CACHE] {self.sensor_key}: {len(values)} new values since {from_time.isoformat()}")
         except Exception as e:
@@ -86,17 +107,11 @@ class HourlySensorHistory:
         finally:
             self._updated = time.time()
 
-    def _first_hour(self, now):
-        return now.replace(minute=0, second=0) - timedelta(hours=self.days * 24 - 1)
+def current_hour():
+    return datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
 
-    def _points(self):
-        start = self._first_hour(datetime.now(timezone.utc).replace(microsecond=0))
-        points = []
-        for i in range(self.days * 24):
-            hour = start + timedelta(hours=i)
-            s, n = self._buckets.get(hour, (0, 0))
-            points.append({"time": hour.strftime("%Y-%m-%dT%H:00:00Z"), "value": round(s / n, 3) if n else None})
-        return points
+def round_value(value, digits=3):
+    return None if value is None else round(value, digits)
 
 def parse_hour(timestamp):
     # WaziGate timestamps are RFC3339 with up to nanoseconds, e.g. "2026-10-29T12:34:56.123456789+03:00"
