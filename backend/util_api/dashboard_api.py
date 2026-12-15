@@ -125,6 +125,17 @@ def get_dashboard_biodigester():
     values["WEEKLY_TRENDS"] = weekly["trends"]
     return jsonify(values)
 
+@dashboard_api.route("/dashboard-aggregate-<method>", methods=["GET", "POST"])
+def set_dashboard_aggregation_method(method):
+    # Switch the aggregation method of the weekly metrics and graphs, e.g. /dashboard-aggregate-median.
+    # Kept in memory: after a restart the method set in main.py (AGGREGATION_METHOD) is used again
+    try:
+        aggregation.set_method(method)
+    except ValueError as e:
+        return jsonify({"error": str(e), "method": aggregation.get_method()}), 400
+    print(f"[DASHBOARD API] Aggregation method set to {aggregation.get_method()}")
+    return jsonify({"method": aggregation.get_method()})
+
 @dashboard_api.route("/dashboard-energy-output-history", methods=["GET"])
 def get_dashboard_energy_output_history():
     # Hourly energy output (kWh) over the last 7 days, each hour aggregated with the method set in main.py
