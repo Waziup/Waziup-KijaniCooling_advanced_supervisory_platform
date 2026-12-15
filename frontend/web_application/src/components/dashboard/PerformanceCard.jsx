@@ -33,7 +33,7 @@ const PerformanceCard = ({ label, value, unit, trend, icon }) => {
 
       <div className="flex items-baseline gap-2">
         <span className="text-[42px] font-bold tracking-tight text-gray-900">
-          {hasValue ? Number(value).toLocaleString() : '--'}
+          {hasValue ? Number(value).toLocaleString(undefined, { maximumFractionDigits: 20 }) : '--'}
         </span>
         <span className="text-[20px] text-gray-600 font-medium">{unit}</span>
       </div>

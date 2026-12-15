@@ -4,13 +4,13 @@ Returns the latest WaziGate sensor values and the weekly performance metrics sho
 The weekly metrics aggregate the readings of the last 7 days with the method set in main.py (MEAN, MEDIAN or MODE).
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 
 from data_ingestion.wazigate import wazigate_EdgeAPI_util
 from util_api import aggregation
-from util_api.history_cache import SensorHistory, current_hour, round_value
+from util_api.history_cache import SensorHistory, current_hour
 
 BIODIGESTER_DEVICE_NAME = "KijaniCooling ASB-biodigester"
 CHILLER_DEVICE_NAME = "KijaniCooling ASB-chiller"
@@ -72,28 +72,28 @@ def percent_change(previous, current):
 def compute_weekly_metrics():
     """
     Aggregate the cached metrics history with the method set in main.py (MEAN, MEDIAN or MODE) and return:
-      values: aggregate of the last 7 days (the last 168 hours, as in the graphs), {"ENERGY_OUTPUT": .., ...}
+      values: aggregate of the last 7 days (the last 168 hours), {"ENERGY_OUTPUT": .., ...}
       change: % change of that aggregate compared to the 7 days before, {"ENERGY_OUTPUT": .., ...}
-      trends: aggregate of each of the last 7 days (UTC), [{"date", "day", "ENERGY_OUTPUT", ...}]
+      trends: aggregate of each of the last 7 days (UTC days), [{"date", "day", "ENERGY_OUTPUT", ...}]
     Values are None until the history is loaded from WaziGate (the cache loads in the background).
     """
     this_week_end = current_hour()
     this_week_start = this_week_end - timedelta(hours=WEEK_DAYS * 24 - 1)
     previous_week_end = this_week_start - timedelta(hours=1)
     previous_week_start = this_week_start - timedelta(days=WEEK_DAYS)
-    today = this_week_end.replace(hour=0)
-    days = [today - timedelta(days=i) for i in range(WEEK_DAYS - 1, -1, -1)] # oldest first
 
-    values, change = {}, {}
-    trends = [{"date": d.date().isoformat(), "day": d.strftime("%a")} for d in days]
+    values, change, trends = {}, {}, None
     for metric, history in metric_histories.items():
         key = metric.upper()
         this_week = aggregation.aggregate(history.readings(this_week_start, this_week_end, wait=False))
         previous_week = aggregation.aggregate(history.readings(previous_week_start, previous_week_end, wait=False))
-        values[key] = round_value(this_week)
+        values[key] = aggregation.round_value(this_week)
         change[key] = percent_change(previous_week, this_week)
-        for point, d in zip(trends, days):
-            point[key] = round_value(aggregation.aggregate(history.readings(d, d + timedelta(hours=23), wait=False)))
+        days = history.periods(WEEK_DAYS, wait=False)
+        if trends is None:
+            trends = [{"date": p["time"][:10], "day": date.fromisoformat(p["time"][:10]).strftime("%a")} for p in days]
+        for point, day in zip(trends, days):
+            point[key] = day["value"]
     return {"values": values, "change": change, "trends": trends}
 
 @dashboard_api.route("/dashboard-biodigester", methods=["GET"])
@@ -136,14 +136,26 @@ def set_dashboard_aggregation_method(method):
     print(f"[DASHBOARD API] Aggregation method set to {aggregation.get_method()}")
     return jsonify({"method": aggregation.get_method()})
 
+def graph_points(metric):
+    # Graph points of a metric over the last 7 days, aggregation.GRAPH_POINTS_PER_DAY points per day.
+    # The optional "utc_offset" query parameter (minutes, as sent by the browser) makes the days local days;
+    # the readings are grouped by hour, so it is rounded to whole hours
+    utc_offset = request.args.get("utc_offset", default=0, type=int)
+    utc_offset_hours = round(max(-14 * 60, min(14 * 60, utc_offset)) / 60)
+    return metric_histories[metric].periods(WEEK_DAYS, aggregation.GRAPH_POINTS_PER_DAY, utc_offset_hours)
+
 @dashboard_api.route("/dashboard-energy-output-history", methods=["GET"])
 def get_dashboard_energy_output_history():
-    # Hourly energy output (kWh) over the last 7 days, each hour aggregated with the method set in main.py
-    return jsonify({"method": aggregation.get_method(), "values": metric_histories["energy_output"].hourly(WEEK_DAYS)})
+    # Energy output (kWh) over the last 7 days, aggregated per day (or half day) with the current method
+    return jsonify({
+        "method": aggregation.get_method(),
+        "points_per_day": aggregation.GRAPH_POINTS_PER_DAY,
+        "values": graph_points("energy_output")
+    })
 
 @dashboard_api.route("/dashboard-biogas-production", methods=["GET"])
 def get_dashboard_biogas_production():
-    # Hourly gas production (m3/h) over the last 7 days, each hour aggregated with the method set in main.py,
+    # Gas production (m3/h) over the last 7 days, aggregated per day (or half day) with the current method,
     # with the target gas production
     try:
         target = wazigate_EdgeAPI_util.load_json().get("gas_production_target")
@@ -152,6 +164,7 @@ def get_dashboard_biogas_production():
         target = None
     return jsonify({
         "method": aggregation.get_method(),
+        "points_per_day": aggregation.GRAPH_POINTS_PER_DAY,
         "target": target,
-        "values": metric_histories["gas_production"].hourly(WEEK_DAYS)
+        "values": graph_points("gas_production")
     })

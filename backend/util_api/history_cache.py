@@ -33,15 +33,26 @@ class SensorHistory:
     def loaded(self):
         return self._loaded
 
-    def hourly(self, days=7, wait=True):
-        # Hourly aggregates over the last days, oldest first: [{"time": "YYYY-MM-DDTHH:00:00Z", "value": .. or None}]
+    def periods(self, days=7, points_per_day=1, utc_offset_hours=0, wait=True):
+        """
+        Aggregates over the last days (today included), points_per_day periods per day, oldest first:
+        [{"time": start of the period "YYYY-MM-DDTHH:00:00Z", "value": .. or None}]
+        Days are local days, utc_offset_hours from UTC (e.g. 3 for EAT). With 2 points per day, the periods are
+        00:00-11:59 and 12:00-23:59. Periods without readings (e.g. the rest of today) have the value None.
+        """
         buckets = self._fresh_buckets(wait)
-        start = current_hour() - timedelta(hours=days * 24 - 1)
+        period_hours = 24 // points_per_day
+        offset = timedelta(hours=utc_offset_hours)
+        local_midnight = (current_hour() + offset).replace(hour=0) # today 00:00 local, as a UTC-labelled time
+        start = local_midnight - timedelta(days=days - 1) - offset # first local midnight, in UTC
         points = []
-        for i in range(days * 24):
-            hour = start + timedelta(hours=i)
-            value = aggregation.aggregate(buckets.get(hour, ()))
-            points.append({"time": hour.strftime("%Y-%m-%dT%H:00:00Z"), "value": round_value(value)})
+        for i in range(days * points_per_day):
+            period_start = start + timedelta(hours=i * period_hours)
+            values = [v for h in range(period_hours) for v in buckets.get(period_start + timedelta(hours=h), ())]
+            points.append({
+                "time": period_start.strftime("%Y-%m-%dT%H:00:00Z"),
+                "value": aggregation.round_value(aggregation.aggregate(values))
+            })
         return points
 
     def readings(self, from_hour, to_hour, wait=True):
@@ -109,9 +120,6 @@ class SensorHistory:
 
 def current_hour():
     return datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-
-def round_value(value, digits=3):
-    return None if value is None else round(value, digits)
 
 def parse_hour(timestamp):
     # WaziGate timestamps are RFC3339 with up to nanoseconds, e.g. "2026-10-29T12:34:56.123456789+03:00"

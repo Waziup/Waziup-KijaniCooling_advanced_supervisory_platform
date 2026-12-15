@@ -12,7 +12,7 @@ const API_BASE_URL = `${(import.meta.env.VITE_BACKEND_API_URL || "").replace(/\/
 const DASHBOARD_API_URL = `${API_BASE_URL}/dashboard-biodigester`;
 const ENERGY_HISTORY_API_URL = `${API_BASE_URL}/dashboard-energy-output-history`;
 const BIOGAS_HISTORY_API_URL = `${API_BASE_URL}/dashboard-biogas-production`;
-const GRAPHS_REFRESH_INTERVAL = 5 * 60 * 1000; // hourly values: refreshing every 5 minutes is enough
+const GRAPHS_REFRESH_INTERVAL = 5 * 60 * 1000; // daily values: refreshing every 5 minutes is enough
 
 // How the backend aggregates the readings of the weekly metrics and graphs (AGGREGATION_METHOD in main.py)
 const AGGREGATION_LABELS = { MEAN: "Average", MEDIAN: "Median", MODE: "Most frequent value" };
@@ -50,17 +50,20 @@ const Dashboard = () => {
   const weeklyChange = data.weekly_change || {};
   const aggregationLabel = AGGREGATION_LABELS[data.aggregation_method];
 
-  // Graphs: hourly values over the last 7 days, loaded once the live data is displayed
+  // Graphs: 1 or 2 values per day over the last 7 days, loaded once the live data is displayed
   useEffect(() => {
     if (!liveLoaded) return;
     const fetchGraphs = async () => {
       try {
+        // The backend groups the readings by the local days of this browser
+        const query = `?utc_offset=${-new Date().getTimezoneOffset()}`;
         const [energy, biogas] = await Promise.all([
-          fetchJson(ENERGY_HISTORY_API_URL),
-          fetchJson(BIOGAS_HISTORY_API_URL)
+          fetchJson(ENERGY_HISTORY_API_URL + query),
+          fetchJson(BIOGAS_HISTORY_API_URL + query)
         ]);
         cachedGraphs = {
           method: energy.method,
+          pointsPerDay: energy.points_per_day,
           energy: energy.values.map((p) => ({ time: p.time, output: p.value })),
           gas: biogas.values.map((p) => ({ time: p.time, actual: p.value, target: biogas.target }))
         };
@@ -295,6 +298,7 @@ const Dashboard = () => {
             gasData={graphs?.gas}
             loading={!graphs}
             aggregationLabel={AGGREGATION_LABELS[graphs?.method]}
+            pointsPerDay={graphs?.pointsPerDay}
           />
         </div>
         
