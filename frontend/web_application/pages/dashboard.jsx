@@ -9,7 +9,7 @@ import { troubleshootingHref } from "../src/components/troubleshooting/guideLink
 // The backend reads the values from WaziGate (it holds the WaziGate auth token).
 // Same origin by default: nginx (and the Vite dev server) proxy /kijanicooling/api/ to the backend.
 const API_BASE_URL = `${(import.meta.env.VITE_BACKEND_API_URL || "").replace(/\/+$/, "")}/kijanicooling/api/v1`;
-const DASHBOARD_API_URL = `${API_BASE_URL}/dashboard-biodigester`;
+const DASHBOARD_API_URL = `${API_BASE_URL}/dashboard`;
 const ENERGY_HISTORY_API_URL = `${API_BASE_URL}/dashboard-energy-output-history`;
 const BIOGAS_HISTORY_API_URL = `${API_BASE_URL}/dashboard-biogas-production`;
 const GRAPHS_REFRESH_INTERVAL = 5 * 60 * 1000; // daily values: refreshing every 5 minutes is enough

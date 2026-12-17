@@ -96,7 +96,7 @@ def compute_weekly_metrics():
             point[key] = day["value"]
     return {"values": values, "change": change, "trends": trends}
 
-@dashboard_api.route("/dashboard-biodigester", methods=["GET"])
+@dashboard_api.route("/dashboard", methods=["GET"])
 def get_dashboard_biodigester():
     try:
         data = wazigate_EdgeAPI_util.load_json()
